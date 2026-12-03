@@ -6,6 +6,27 @@ import {
   obtenerVentas,
   registrarMovimientoPago,
 } from "./venta.service.js";
+import { anularEgresoCaja, crearEgresoCaja, obtenerCaja, obtenerComprobanteEgreso } from "./caja.service.js";
+
+export const getCaja = async (req, res) => {
+  try { res.json(await obtenerCaja(req.query)); }
+  catch (error) { res.status(400).json({ message: error.message }); }
+};
+export const createEgresoCaja = async (req, res) => {
+  try { res.status(201).json(await crearEgresoCaja(req.body, req.user)); }
+  catch (error) { res.status(400).json({ message: error.message }); }
+};
+export const getComprobanteEgreso = async (req, res) => {
+  try {
+    const egreso = await obtenerComprobanteEgreso(req.params.id);
+    if (!egreso) return res.status(404).json({ message: "Egreso no encontrado" });
+    res.json(egreso);
+  } catch (error) { res.status(400).json({ message: error.message }); }
+};
+export const cancelEgresoCaja = async (req, res) => {
+  try { res.json(await anularEgresoCaja(req.params.id, req.body.motivo, req.user)); }
+  catch (error) { res.status(400).json({ message: error.message }); }
+};
 
 export const createMovimientoPago = async (req, res) => {
   try {

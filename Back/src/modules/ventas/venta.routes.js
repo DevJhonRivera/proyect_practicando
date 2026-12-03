@@ -7,6 +7,10 @@ import {
   updateVenta,
   updateEstadoVenta,
   createMovimientoPago,
+  getCaja,
+  createEgresoCaja,
+  getComprobanteEgreso,
+  cancelEgresoCaja,
 } from "./venta.controller.js";
 import { authMiddleware } from "../../middlewares/auth.middleware.js";
 import { requirePermission, requireRole } from "../../middlewares/permission.middleware.js";
@@ -55,6 +59,11 @@ router.post(
   requirePermission("ventas", "write"),
   createVenta
 );
+
+router.get("/caja/resumen", authMiddleware, requirePermission("ventas", "read"), getCaja);
+router.post("/caja/egresos", authMiddleware, requirePermission("ventas", "write"), createEgresoCaja);
+router.get("/caja/egresos/:id/comprobante", authMiddleware, requirePermission("ventas", "read"), getComprobanteEgreso);
+router.patch("/caja/egresos/:id/anular", authMiddleware, requireRole("ADMIN", "SUPERUSUARIO"), cancelEgresoCaja);
 
 router.get(
   "/",

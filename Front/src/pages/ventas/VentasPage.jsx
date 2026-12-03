@@ -12,6 +12,8 @@ import {
   Save,
   Search,
   ReceiptText,
+  Landmark,
+  MinusCircle,
   Trash2,
   User,
 } from "lucide-react";
@@ -24,6 +26,10 @@ import {
   getVentas,
   updateVenta,
   createMovimientoPago,
+  getCajaVentas,
+  createEgresoCaja,
+  getComprobanteEgreso,
+  cancelEgresoCaja,
   updateEstadoVenta,
 } from "../../api/ventas.api";
 import ExcelButton from "../../components/ui/ExcelButton";
@@ -1561,8 +1567,77 @@ function VentasPage() {
           <TablePagination pagination={paginationVentas} />
         </section>
       )}
+
+      {vistaVentas === "caja" && <CajaVentas usuario={usuario} />}
     </div>
   );
+}
+
+function CajaVentas({ usuario }) {
+  const hoy = new Date();
+  const fechaHoy = hoy.toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+  const [desde, setDesde] = useState(`${fechaHoy.slice(0, 8)}01`);
+  const [hasta, setHasta] = useState(fechaHoy);
+  const [data, setData] = useState({ consolidado: [], totales: {}, egresos: [] });
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [form, setForm] = useState({ fecha: fechaHoy, categoria: "PROVEEDORES", concepto: "", beneficiario: "", valor: "", metodoPago: "EFECTIVO", entidadPago: "", referencia: "", comprobanteImagen: "", comprobanteNombre: "" });
+  const entidades = entidadesPorMetodo[form.metodoPago] || [];
+  const cargar = async () => {
+    setCargando(true);
+    try { const response = await getCajaVentas({ desde, hasta }); setData(response.data || { consolidado: [], totales: {}, egresos: [] }); }
+    catch (error) { Swal.fire({ icon: "error", title: "No fue posible cargar Caja", text: error.response?.data?.message || error.message }); }
+    finally { setCargando(false); }
+  };
+  useEffect(() => { cargar(); }, [desde, hasta]);
+  const seleccionarComprobante = async (file) => {
+    try {
+      const comprobante = await optimizarComprobante(file);
+      setForm((actual) => ({ ...actual, ...comprobante }));
+    }
+    catch (error) { Swal.fire({ icon: "warning", title: "No se pudo cargar el comprobante", text: error.message }); }
+  };
+  const guardar = async (event) => {
+    event.preventDefault();
+    if (!form.concepto.trim() || !Number(form.valor)) return Swal.fire({ icon: "warning", title: "Complete concepto y valor" });
+    if (entidades.length && !form.entidadPago) return Swal.fire({ icon: "warning", title: "Seleccione la cuenta de salida" });
+    try {
+      setGuardando(true);
+      await createEgresoCaja({ ...form, valor: Number(form.valor) });
+      setForm((actual) => ({ ...actual, concepto: "", beneficiario: "", valor: "", referencia: "", comprobanteImagen: "", comprobanteNombre: "" }));
+      await cargar();
+      Swal.fire({ icon: "success", title: "Egreso registrado", timer: 1400, showConfirmButton: false });
+    } catch (error) { Swal.fire({ icon: "error", title: "No fue posible registrar el egreso", text: error.response?.data?.message || error.message }); }
+    finally { setGuardando(false); }
+  };
+  const verComprobante = async (id) => {
+    try {
+      const response = await getComprobanteEgreso(id);
+      if (!response.data?.comprobanteImagen) throw new Error("Este egreso no tiene comprobante adjunto");
+      Swal.fire({ title: response.data.codigo, imageUrl: response.data.comprobanteImagen, imageAlt: response.data.comprobanteNombre || "Comprobante", width: 760 });
+    } catch (error) { Swal.fire({ icon: "info", title: "Comprobante no disponible", text: error.response?.data?.message || error.message }); }
+  };
+  const anular = async (egreso) => {
+    const resultado = await Swal.fire({ title: `Anular ${egreso.codigo}`, input: "textarea", inputLabel: "Motivo de anulación", inputPlaceholder: "Explique por qué se anula este egreso", showCancelButton: true, confirmButtonText: "Anular egreso", confirmButtonColor: "#b91c1c", inputValidator: (value) => value.trim().length < 5 ? "Escriba un motivo de al menos 5 caracteres" : undefined });
+    if (!resultado.isConfirmed) return;
+    try { await cancelEgresoCaja(egreso._id, resultado.value); await cargar(); }
+    catch (error) { Swal.fire({ icon: "error", title: "No fue posible anular", text: error.response?.data?.message || error.message }); }
+  };
+  return <div className="space-y-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-black text-slate-900"><Landmark size={20} className="text-blue-600" />Consolidado de caja</h2><p className="text-sm text-slate-500">Ingresos menos devoluciones y egresos registrados.</p></div><div className="flex flex-wrap gap-2"><label className="text-xs font-bold text-slate-600">Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="mt-1 block rounded-lg border p-2" /></label><label className="text-xs font-bold text-slate-600">Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="mt-1 block rounded-lg border p-2" /></label></div></div>
+      {cargando ? <p className="py-8 text-center text-slate-500">Calculando saldos...</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><CajaMetrica label="Ingresos" valor={data.totales?.ingresos} color="emerald"/><CajaMetrica label="Devoluciones" valor={data.totales?.devoluciones} color="amber"/><CajaMetrica label="Egresos" valor={data.totales?.egresos} color="red"/><CajaMetrica label="Saldo esperado" valor={data.totales?.saldo} color="blue"/></div><div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{data.consolidado.map((item) => <div key={item.cuenta} className="rounded-xl border border-slate-200 p-4"><p className="truncate text-sm font-black text-slate-900">{item.cuenta}</p><dl className="mt-3 grid grid-cols-3 gap-2 text-xs"><div><dt className="text-slate-500">Ingresos</dt><dd className="font-bold text-emerald-700">{formatoCop.format(item.ingresos)}</dd></div><div><dt className="text-slate-500">Salidas</dt><dd className="font-bold text-red-700">{formatoCop.format(item.devoluciones + item.egresos)}</dd></div><div><dt className="text-slate-500">Debe haber</dt><dd className="font-black text-blue-700">{formatoCop.format(item.saldo)}</dd></div></dl></div>)}{!data.consolidado.length && <p className="text-sm text-slate-500">No hay movimientos en el período.</p>}</div></>}
+    </section>
+    <section className="grid gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
+      <form onSubmit={guardar} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div><h2 className="flex items-center gap-2 font-black text-slate-900"><MinusCircle size={19} className="text-red-600"/>Registrar egreso</h2><p className="text-xs text-slate-500">La salida se descontará de la cuenta seleccionada.</p></div><Field label="Fecha"><input type="date" max={fechaHoy} value={form.fecha} onChange={(e) => setForm({ ...form, fecha: e.target.value })} className="w-full rounded-xl border p-3" /></Field><Field label="Categoría"><select value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} className="w-full rounded-xl border bg-white p-3">{["PROVEEDORES", "NÓMINA", "SERVICIOS", "TRANSPORTE", "CAJA MENOR", "IMPUESTOS", "OTRO"].map((item) => <option key={item}>{item}</option>)}</select></Field><Field label="Concepto"><Input value={form.concepto} placeholder="Ej: Compra de insumos" onChange={(value) => setForm({ ...form, concepto: mayusculas(value) })}/></Field><Field label="Beneficiario"><Input value={form.beneficiario} placeholder="Ej: Proveedor o empleado" onChange={(value) => setForm({ ...form, beneficiario: mayusculas(value) })}/></Field><Field label="Valor"><Input value={formatearMiles(form.valor)} inputMode="numeric" placeholder="Ej: 250.000" onChange={(value) => setForm({ ...form, valor: soloDigitos(value) })}/></Field><Field label="Medio de salida"><select value={form.metodoPago} onChange={(e) => setForm({ ...form, metodoPago: e.target.value, entidadPago: "" })} className="w-full rounded-xl border bg-white p-3"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option><option value="DATAFONO">Datáfono</option><option value="OTROS">Otros</option></select></Field>{entidades.length > 0 && <Field label="Cuenta o entidad"><select value={form.entidadPago} onChange={(e) => setForm({ ...form, entidadPago: e.target.value })} className="w-full rounded-xl border bg-white p-3"><option value="">Seleccione...</option>{entidades.map((item) => <option key={item}>{item}</option>)}</select></Field>}<Field label="Referencia"><Input value={form.referencia} placeholder="Factura o referencia opcional" onChange={(value) => setForm({ ...form, referencia: mayusculas(value) })}/></Field><Field label="Comprobante"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => seleccionarComprobante(e.target.files?.[0])} className="w-full rounded-xl border p-2 text-sm" />{form.comprobanteImagen && <p className="mt-1 truncate text-xs font-bold text-emerald-700">{form.comprobanteNombre || "Comprobante listo"}</p>}</Field><button disabled={guardando} className="w-full rounded-xl bg-red-600 px-4 py-3 font-bold text-white disabled:opacity-50">{guardando ? "Registrando..." : "Registrar egreso"}</button></form>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b bg-slate-50 p-4"><h2 className="font-black text-slate-900">Egresos del período</h2><p className="text-xs text-slate-500">Máximo 500 movimientos por consulta.</p></div><div className="max-h-[760px] divide-y overflow-y-auto">{data.egresos.map((egreso) => <div key={egreso._id} className={`p-4 ${egreso.anulado ? "bg-slate-50 opacity-60" : ""}`}><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-slate-900">{egreso.concepto}</p><p className="text-xs text-slate-500">{egreso.codigo} · {new Date(egreso.fecha).toLocaleDateString("es-CO")} · {egreso.categoria}</p><p className="mt-1 text-xs text-slate-600">{egreso.beneficiario || "Sin beneficiario"} · {egreso.entidadPago || egreso.metodoPago} · {egreso.creadoPorNombre}</p>{egreso.anulado && <p className="mt-1 text-xs font-bold text-red-700">ANULADO · {egreso.motivoAnulacion}</p>}</div><div className="text-right"><p className="font-black text-red-700">- {formatoCop.format(egreso.valor)}</p><div className="mt-2 flex justify-end gap-2">{egreso.comprobanteNombre && <button type="button" onClick={() => verComprobante(egreso._id)} className="rounded-lg border px-2 py-1 text-xs font-bold text-blue-700"><Eye size={13} className="inline"/> Ver</button>}{!egreso.anulado && ["ADMIN", "SUPERUSUARIO"].includes(usuario?.rol) && <button type="button" onClick={() => anular(egreso)} className="rounded-lg border border-red-200 px-2 py-1 text-xs font-bold text-red-700">Anular</button>}</div></div></div></div>)}{!data.egresos.length && <p className="p-10 text-center text-sm text-slate-500">No hay egresos registrados.</p>}</div></div>
+    </section>
+  </div>;
+}
+
+function CajaMetrica({ label, valor = 0, color }) {
+  const estilos = { emerald: "border-emerald-200 bg-emerald-50 text-emerald-800", amber: "border-amber-200 bg-amber-50 text-amber-800", red: "border-red-200 bg-red-50 text-red-800", blue: "border-blue-200 bg-blue-50 text-blue-800" };
+  return <div className={`min-w-0 rounded-xl border p-4 ${estilos[color]}`}><p className="text-xs font-bold uppercase">{label}</p><p className="mt-1 truncate text-xl font-black" title={formatoCop.format(valor)}>{formatoCop.format(valor)}</p></div>;
 }
 
 function CobroOrden({ form, subtotal, descuento, total, onMetodoPagoChange, onEntidadPagoChange, onComprobanteChange, onValorPagoChange, onConfirm }) {
@@ -1625,11 +1700,16 @@ function VentasTabs({
       label: "Historial",
       detail: `${ventas} ventas`,
     },
+    {
+      id: "caja",
+      label: "Caja y egresos",
+      detail: "Saldos por cuenta",
+    },
   ];
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-      <div className="grid gap-2 md:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {tabs.map((tab) => {
           const activo = vista === tab.id;
 
