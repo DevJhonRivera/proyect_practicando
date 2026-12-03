@@ -92,6 +92,7 @@ const ventaInicial = {
     color: "",
   },
   estado: "PENDIENTE",
+  descuentoTipo: "VALOR",
   descuento: "",
   metodoPago: "POR_DEFINIR",
   entidadPago: "",
@@ -120,6 +121,8 @@ const normalizarPlaca = (value) =>
 
 const soloDigitos = (value) =>
   String(value ?? "").replace(/\D/g, "");
+
+const porcentajeValido = (value) => String(value ?? "").replace(",", ".").replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").slice(0, 6);
 
 const formatearMiles = (value) => {
   const digitos = soloDigitos(value);
@@ -423,7 +426,10 @@ function VentasPage() {
     0
   );
 
-  const descuento = Number(form.descuento || 0);
+  const descuentoIngresado = Number(String(form.descuento || 0).replace(",", "."));
+  const descuento = form.descuentoTipo === "PORCENTAJE"
+    ? Math.round(subtotal * Math.min(Math.max(descuentoIngresado, 0), 100) / 100)
+    : Math.round(descuentoIngresado);
   const total = Math.max(subtotal - descuento, 0);
 
   const gruposCortes = useMemo(
@@ -646,6 +652,9 @@ function VentasPage() {
 
   const guardarVenta = async () => {
     try {
+      if (form.descuentoTipo === "PORCENTAJE" && descuentoIngresado > 100) {
+        return Swal.fire({ icon: "warning", title: "El descuento no puede superar el 100%" });
+      }
       if (!form.cliente.nombre.trim()) {
         return Swal.fire({
           icon: "warning",
@@ -698,6 +707,9 @@ function VentasPage() {
   };
 
   const registrarPagoOrden = async () => {
+    if (form.descuentoTipo === "PORCENTAJE" && descuentoIngresado > 100) {
+      return Swal.fire({ icon: "warning", title: "El descuento no puede superar el 100%" });
+    }
     if (form.metodoPago === "POR_DEFINIR") {
       return Swal.fire({ icon: "warning", title: "Seleccione la forma de pago" });
     }
@@ -886,7 +898,9 @@ function VentasPage() {
           <input id="venta-marca" class="swal2-input" placeholder="Ej: TOYOTA" value="${escapeHtml(venta.vehiculo?.marca || "")}" />
           <input id="venta-modelo" class="swal2-input" placeholder="Ej: 2024" inputmode="numeric" value="${escapeHtml(venta.vehiculo?.modelo || "")}" />
           ${itemsHtml}
+          <label class="block text-left text-sm font-semibold text-slate-600">Tipo de descuento<select id="venta-descuento-tipo" class="swal2-input"><option value="VALOR">Pesos</option><option value="PORCENTAJE">Porcentaje</option></select></label>
           <input id="venta-descuento" class="swal2-input venta-precio" type="text" inputmode="numeric" min="0" placeholder="Ej: 50.000" value="${formatearMiles(venta.descuento || 0)}" />
+          <p id="venta-descuento-ayuda" class="text-left text-xs font-semibold text-blue-700"></p>
           <input id="venta-observaciones" class="swal2-input" placeholder="Ej: Cliente solicita entrega en la tarde" value="${escapeHtml(venta.observaciones || "")}" />
         </div>
       `,
@@ -895,13 +909,20 @@ function VentasPage() {
       confirmButtonText: "Guardar",
       cancelButtonText: "Cancelar",
       didOpen: () => {
-        Swal.getPopup()
-          ?.querySelectorAll(".venta-item-valor, .venta-precio")
-          .forEach((input) => {
-            input.addEventListener("input", () => {
-              input.value = formatearMiles(input.value);
-            });
-          });
+        const popup = Swal.getPopup();
+        const descuentoInput = popup?.querySelector("#venta-descuento");
+        const descuentoTipo = popup?.querySelector("#venta-descuento-tipo");
+        const ayuda = popup?.querySelector("#venta-descuento-ayuda");
+        const subtotalActual = () => Array.from(popup?.querySelectorAll(".venta-item-valor") || []).reduce((suma, input) => suma + numeroDesdeMiles(input.value), 0);
+        const actualizarAyuda = () => {
+          const porcentaje = Number(String(descuentoInput?.value || 0).replace(",", "."));
+          const valor = descuentoTipo?.value === "PORCENTAJE" ? Math.round(subtotalActual() * Math.min(Math.max(porcentaje, 0), 100) / 100) : numeroDesdeMiles(descuentoInput?.value || 0);
+          if (ayuda) ayuda.textContent = `Descuento equivalente: ${formatoCop.format(valor)}`;
+        };
+        popup?.querySelectorAll(".venta-item-valor").forEach((input) => input.addEventListener("input", () => { input.value = formatearMiles(input.value); actualizarAyuda(); }));
+        descuentoInput?.addEventListener("input", () => { descuentoInput.value = descuentoTipo?.value === "PORCENTAJE" ? porcentajeValido(descuentoInput.value) : formatearMiles(descuentoInput.value); actualizarAyuda(); });
+        descuentoTipo?.addEventListener("change", () => { descuentoInput.value = ""; descuentoInput.inputMode = descuentoTipo.value === "PORCENTAJE" ? "decimal" : "numeric"; descuentoInput.placeholder = descuentoTipo.value === "PORCENTAJE" ? "Ej: 10" : "Ej: 50.000"; actualizarAyuda(); });
+        actualizarAyuda();
       },
       preConfirm: () => {
         const popup = Swal.getPopup();
@@ -928,6 +949,13 @@ function VentasPage() {
           };
         });
 
+        const tipoDescuento = valueOf("#venta-descuento-tipo");
+        const descuentoCapturado = tipoDescuento === "PORCENTAJE" ? Number(valueOf("#venta-descuento").replace(",", ".")) : numeroDesdeMiles(valueOf("#venta-descuento"));
+        const subtotalEditado = items.reduce((total, item) => total + Number(item.valorUnitario || 0) * Number(item.cantidad || 1), 0);
+        if (tipoDescuento === "PORCENTAJE" && (descuentoCapturado < 0 || descuentoCapturado > 100)) {
+          Swal.showValidationMessage("El porcentaje debe estar entre 0 y 100");
+          return false;
+        }
         const payload = {
           cliente: {
             nombre: mayusculas(valueOf("#venta-cliente")),
@@ -939,7 +967,7 @@ function VentasPage() {
             modelo: soloNumeros(valueOf("#venta-modelo")),
           },
           estado: venta.estado,
-          descuento: numeroDesdeMiles(valueOf("#venta-descuento")),
+          descuento: tipoDescuento === "PORCENTAJE" ? Math.round(subtotalEditado * descuentoCapturado / 100) : descuentoCapturado,
           observaciones: mayusculas(valueOf("#venta-observaciones")),
           items,
         };
@@ -1378,7 +1406,7 @@ function VentasPage() {
               onDelete={eliminarItem}
             />
 
-            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_180px_200px]">
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_260px_200px]">
               <Field label="Observaciones">
                 <Input
                   value={form.observaciones}
@@ -1392,18 +1420,13 @@ function VentasPage() {
                 />
               </Field>
               <Field label="Descuento">
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Ej: 50.000"
-                  value={formatearMiles(form.descuento)}
-                  onChange={(value) =>
-                    setForm({
-                      ...form,
-                      descuento: soloDigitos(value),
-                    })
-                  }
-                />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs font-bold">
+                    {[['VALOR', 'Pesos'], ['PORCENTAJE', 'Porcentaje']].map(([tipo, etiqueta]) => <button key={tipo} type="button" onClick={() => setForm({ ...form, descuentoTipo: tipo, descuento: "" })} className={`rounded-md px-2 py-2 ${form.descuentoTipo === tipo ? "bg-white text-blue-700 shadow-sm" : "text-slate-500"}`}>{etiqueta}</button>)}
+                  </div>
+                  <Input type="text" inputMode={form.descuentoTipo === "PORCENTAJE" ? "decimal" : "numeric"} placeholder={form.descuentoTipo === "PORCENTAJE" ? "Ej: 10" : "Ej: 50.000"} value={form.descuentoTipo === "PORCENTAJE" ? form.descuento : formatearMiles(form.descuento)} onChange={(value) => setForm({ ...form, descuento: form.descuentoTipo === "PORCENTAJE" ? porcentajeValido(value) : soloDigitos(value) })} />
+                  <p className="text-xs font-semibold text-slate-500">{form.descuentoTipo === "PORCENTAJE" ? `${form.descuento || 0}% equivale a ${formatoCop.format(descuento)}` : `Descuento: ${formatoCop.format(descuento)}`}</p>
+                </div>
               </Field>
               <Field label="Forma de pago">
                 <select value={form.metodoPago} onChange={(event) => setForm({ ...form, metodoPago: event.target.value })} className="w-full rounded-xl border border-slate-200 bg-white p-3">
