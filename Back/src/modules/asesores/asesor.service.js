@@ -56,17 +56,44 @@ const expandirPartesGarantia = (partes = []) => {
   return normalizadas;
 };
 
+const partesAtomicasGarantia = (partes = []) => {
+  const expandidas = expandirPartesGarantia(partes);
+  expandidas.delete("COMPLETO");
+  expandidas.delete("U");
+  return expandidas;
+};
+
 export const validarAlcanceGarantia = (garantia, origen) => {
-  const errorMejora = "La garantía solo puede repetir materiales, partes y trabajos del servicio original. Registre cualquier mejora o material diferente como un servicio nuevo vinculado a esta garantía.";
+  const errorMejora = "La garantía solo puede cubrir materiales, partes y trabajos del servicio original. Para cambiar el material, active la opción de mejora y seleccione su tarifa.";
   const polarizadosOrigen = origen.polarizados || [];
   for (const item of garantia.polarizados || []) {
     const partesSolicitadas = expandirPartesGarantia(item.partes);
-    const valido = polarizadosOrigen.some((original) => {
-      if (mayusculas(original.material) !== mayusculas(item.material) || mayusculas(original.porcentaje) !== mayusculas(item.porcentaje)) return false;
-      const permitidas = expandirPartesGarantia(original.partes);
-      return [...partesSolicitadas].every((parte) => permitidas.has(parte));
-    });
-    if (!valido) throw new Error(errorMejora);
+    const original = Number.isInteger(item.origenIndice) ? polarizadosOrigen[item.origenIndice] : polarizadosOrigen.find((linea) =>
+      mayusculas(linea.material) === mayusculas(item.materialOriginal || item.material)
+      && mayusculas(linea.porcentaje) === mayusculas(item.porcentajeOriginal || item.porcentaje));
+    if (!original) throw new Error(errorMejora);
+    const permitidas = expandirPartesGarantia(original.partes);
+    if (![...partesSolicitadas].every((parte) => permitidas.has(parte))) throw new Error(errorMejora);
+    if (item.mejoraGarantia) {
+      if (mayusculas(original.material) === mayusculas(item.material) && mayusculas(original.porcentaje) === mayusculas(item.porcentaje)) {
+        throw new Error("Seleccione un material o clasificación diferente para la mejora de garantía");
+      }
+      if (!(Number(item.precioMejora) > 0)) throw new Error("Seleccione la tarifa del nuevo material para calcular la mejora");
+      const atomicasOriginal = partesAtomicasGarantia(original.partes);
+      const atomicasSolicitadas = partesAtomicasGarantia(item.partes);
+      const proporcion = atomicasOriginal.size ? Math.min(atomicasSolicitadas.size / atomicasOriginal.size, 1) : 1;
+      item.materialOriginal = mayusculas(original.material);
+      item.porcentajeOriginal = mayusculas(original.porcentaje);
+      item.valorCoberturaGarantia = Math.round(Number(original.valor || 0) * proporcion);
+      item.valor = Math.max(Math.round(Number(item.precioMejora)) - item.valorCoberturaGarantia, 0);
+    } else {
+      if (mayusculas(original.material) !== mayusculas(item.material) || mayusculas(original.porcentaje) !== mayusculas(item.porcentaje)) throw new Error(errorMejora);
+      item.materialOriginal = mayusculas(original.material);
+      item.porcentajeOriginal = mayusculas(original.porcentaje);
+      item.precioMejora = 0;
+      item.valorCoberturaGarantia = 0;
+      item.valor = 0;
+    }
   }
 
   const ppfOrigen = origen.ppf || [];
@@ -343,7 +370,13 @@ const prepararDatosAsesoria = (data) => {
     material: mayusculas(item.material),
     porcentaje: mayusculas(item.porcentaje),
     partes: normalizarPartesPolarizado(item.partes || []),
-    valor: esGarantia ? 0 : Math.round(Number(item.valor || 0)),
+    mejoraGarantia: esGarantia && Boolean(item.mejoraGarantia),
+    origenIndice: Number.isInteger(Number(item.origenIndice)) && Number(item.origenIndice) >= 0 ? Number(item.origenIndice) : null,
+    materialOriginal: mayusculas(item.materialOriginal),
+    porcentajeOriginal: mayusculas(item.porcentajeOriginal),
+    precioMejora: esGarantia && item.mejoraGarantia ? Math.round(Number(item.valor || 0)) : 0,
+    valorCoberturaGarantia: 0,
+    valor: esGarantia ? (item.mejoraGarantia ? Math.round(Number(item.valor || 0)) : 0) : Math.round(Number(item.valor || 0)),
   })).filter((item) => item.material && item.porcentaje && item.partes.length);
   const ppf = agruparPpfPorReferencia((data.ppf || []).map((item) => ({
     tarifasVenta: item.tarifasVenta || [],
@@ -561,7 +594,7 @@ export const crearBorradorAsesoria = async (data, user) => {
     ...datosAsesoria,
     codigo,
     pago: {
-      estado: datosAsesoria.garantia.esGarantia ? "NO_APLICA" : "PENDIENTE",
+      estado: Number(datosAsesoria.comercial.totalAcordado || 0) > 0 ? "PENDIENTE" : "NO_APLICA",
       valorRecibido: 0,
     },
     creadoPor: user._id,
@@ -697,6 +730,7 @@ export const actualizarAsesoria = async (id, data, user) => {
     {
       $set: {
         ...datosAsesoria,
+        "pago.estado": Number(datosAsesoria.comercial.totalAcordado || 0) > 0 ? "PENDIENTE" : "NO_APLICA",
         ...(cambioMateriales ? {
           "coordinacion.propuesta": [],
           "coordinacion.asignaciones": [],

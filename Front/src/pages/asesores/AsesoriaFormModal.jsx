@@ -227,8 +227,14 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
   const asignarTarifas = (grupo, indice, tarifasVenta) => {
     let valor = 0;
     try { valor = calcularTarifasVenta(tarifasVenta, preciosVenta).total; } catch { /* La selección incompleta muestra su aviso junto al servicio. */ }
-    setForm((actual) => ({ ...actual, [grupo]: actual[grupo].map((item, posicion) => posicion === indice
-      ? { ...item, tarifasVenta, [grupo === "accesorios" ? "precioUnitario" : "valor"]: String(valor) } : item) }));
+    setForm((actual) => ({ ...actual, [grupo]: actual[grupo].map((item, posicion) => {
+      if (posicion !== indice) return item;
+      if (grupo === "polarizados" && item.mejoraGarantia) {
+        const cobertura = calcularCoberturaGarantia(item, actual.garantia.ordenOrigenId);
+        return { ...item, tarifasVenta, precioMejora: String(valor), valorCoberturaGarantia: cobertura, valor: String(Math.max(valor - cobertura, 0)) };
+      }
+      return { ...item, tarifasVenta, [grupo === "accesorios" ? "precioUnitario" : "valor"]: String(valor) };
+    }) }));
   };
   const ppfAgrupado = useMemo(() => agruparPpfPorMaterial(form.ppf), [form.ppf]);
   const valorServicios = useMemo(
@@ -450,7 +456,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
               material: opcion?.material || "",
               porcentaje: opcion?.porcentaje || "",
               materialClave: clave,
-              valor: "", tarifasVenta: [],
+              valor: "", precioMejora: "", tarifasVenta: [],
             }
           : item
       ),
@@ -674,16 +680,46 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
     setForm((actual) => ({
       ...actual,
       garantia: { ...actual.garantia, ordenOrigenId },
-      polarizados: (origen?.polarizados || []).map((item) => ({ ...item, valor: "", tarifasVenta: [] })),
+      polarizados: (origen?.polarizados || []).map((item, origenIndice) => ({
+        ...item, origenIndice, mejoraGarantia: false, materialOriginal: item.material,
+        porcentajeOriginal: item.porcentaje, precioOriginal: Number(item.valor || 0),
+        precioMejora: "", valorCoberturaGarantia: 0, valor: "", tarifasVenta: [],
+      })),
       ppf: (origen?.ppf || []).map((item) => ({ ...item, valor: "", tarifasVenta: [], comboPpfId: null, comboNombre: "" })),
       serviciosAdicionales: (origen?.serviciosAdicionales || []).map((item) => ({ ...item, valor: "", tarifasVenta: [] })),
       accesorios: (origen?.accesorios || []).map((item) => ({ accesorioId: String(item.accesorioId || ""), cantidad: String(item.cantidad || 1), precioUnitario: "", tarifasVenta: [] })),
     }));
   };
 
+  const calcularCoberturaGarantia = (item, ordenId = form.garantia.ordenOrigenId) => {
+    const origen = origenesGarantia.find((orden) => String(orden._id) === String(ordenId));
+    const original = origen?.polarizados?.[Number(item.origenIndice)];
+    if (!original) return 0;
+    const expandir = (partes = []) => {
+      const resultado = new Set(partes);
+      if (resultado.has("COMPLETO")) PARTES_POLARIZADO.forEach(([parte]) => resultado.add(parte));
+      if (resultado.has("U")) PARTES_INCLUIDAS_EN_U.forEach((parte) => resultado.add(parte));
+      resultado.delete("COMPLETO"); resultado.delete("U");
+      return resultado;
+    };
+    const originales = expandir(original.partes);
+    const solicitadas = expandir(item.partes);
+    const proporcion = originales.size ? Math.min(solicitadas.size / originales.size, 1) : 1;
+    return Math.round(Number(original.valor || 0) * proporcion);
+  };
+
+  const alternarMejoraGarantia = (index, activa) => setForm((actual) => ({
+    ...actual,
+    polarizados: actual.polarizados.map((item, posicion) => posicion !== index ? item : activa
+      ? { ...item, mejoraGarantia: true, material: "", porcentaje: "", materialClave: "", precioMejora: "", valorCoberturaGarantia: calcularCoberturaGarantia(item, actual.garantia.ordenOrigenId), valor: "", tarifasVenta: [] }
+      : { ...item, mejoraGarantia: false, material: item.materialOriginal, porcentaje: item.porcentajeOriginal, materialClave: "", precioMejora: "", valorCoberturaGarantia: 0, valor: "", tarifasVenta: [] }),
+  }));
+
   const partesPermitidasGarantia = (item) => {
     if (!form.garantia.esGarantia || form.garantia.origenExterno) return new Set(PARTES_POLARIZADO.map(([parte]) => parte));
-    const original = (origenGarantiaSeleccionado?.polarizados || []).find((fila) => fila.material === item.material && fila.porcentaje === item.porcentaje);
+    const original = Number.isInteger(Number(item.origenIndice))
+      ? origenGarantiaSeleccionado?.polarizados?.[Number(item.origenIndice)]
+      : (origenGarantiaSeleccionado?.polarizados || []).find((fila) => fila.material === item.material && fila.porcentaje === item.porcentaje);
     const permitidas = new Set(original?.partes || []);
     if (permitidas.has("COMPLETO")) PARTES_POLARIZADO.forEach(([parte]) => permitidas.add(parte));
     if (permitidas.has("U")) PARTES_INCLUIDAS_EN_U.forEach((parte) => permitidas.add(parte));
@@ -765,6 +801,8 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
     );
     const preciosValidos = [...form.polarizados, ...ppfAgrupado, ...form.serviciosAdicionales]
       .every((item) => Number(item.valor || 0) > 0);
+    const mejorasValidas = form.polarizados.filter((item) => item.mejoraGarantia)
+      .every((item) => Number(item.precioMejora || 0) > 0 && item.material && item.porcentaje);
     const accesoriosValidos = form.accesorios.every((item) => item.accesorioId && Number(item.cantidad) > 0 && (form.garantia.esGarantia || Number(item.precioUnitario) > 0));
     if (!form.polarizados.length && !form.ppf.length && !form.serviciosAdicionales.length && !form.accesorios.length) {
       return Swal.fire({ icon: "warning", title: "Agregue al menos un servicio" });
@@ -778,6 +816,9 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
     }
     if (form.garantia.esGarantia && !form.garantia.motivo.trim()) {
       return Swal.fire({ icon: "warning", title: "Indique el motivo de la garantía" });
+    }
+    if (form.garantia.esGarantia && !mejorasValidas) {
+      return Swal.fire({ icon: "warning", title: "Complete la tarifa del material mejorado" });
     }
     if (form.garantia.esGarantia && !form.garantia.origenExterno && !form.garantia.ordenOrigenId) {
       return Swal.fire({ icon: "warning", title: "Seleccione el servicio original de la garantía" });
@@ -804,9 +845,9 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
       const payload = {
         ...form,
         comercial: form.garantia.esGarantia
-          ? { valorVenta: 0, aplicaDescuento: false, descuento: 0, metodoPagoPrevisto: "POR_DEFINIR" }
+          ? { valorVenta: valorServicios, aplicaDescuento: false, descuento: 0, metodoPagoPrevisto: valorServicios > 0 ? form.comercial.metodoPagoPrevisto : "POR_DEFINIR" }
           : { ...form.comercial, valorVenta: valorServicios },
-        polarizados: form.polarizados.map((item) => ({ ...item, partes: item.partes, valor: form.garantia.esGarantia ? 0 : item.valor })),
+        polarizados: form.polarizados.map((item) => ({ ...item, partes: item.partes, valor: form.garantia.esGarantia && !item.mejoraGarantia ? 0 : item.valor })),
         ppf: ppfAgrupado.map((item) => ({ ...item, piezas: item.piezas, valor: form.garantia.esGarantia ? 0 : item.valor })),
         serviciosAdicionales: form.serviciosAdicionales.map((item) => ({ ...item, valor: form.garantia.esGarantia ? 0 : item.valor })),
         accesorios: form.accesorios.map((item) => ({ ...item, precioUnitario: form.garantia.esGarantia ? 0 : item.precioUnitario })),
@@ -855,7 +896,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
           </div>
           {form.garantia.esGarantia && <div className="grid gap-3 rounded-xl border border-violet-200 bg-violet-50 p-4 md:grid-cols-3">
             <label className="flex items-center gap-3 rounded-xl border border-violet-200 bg-white p-3 text-sm font-bold text-violet-900 md:col-span-3"><input type="checkbox" checked={form.garantia.origenExterno} onChange={(e) => setForm((actual) => ({ ...actual, garantia: { ...actual.garantia, origenExterno: e.target.checked, ordenOrigenId: "", tipo: "GARANTIA_EMPRESA", instalador: "", instaladorId: "" }, polarizados: [], ppf: [], serviciosAdicionales: [], accesorios: [] }))} className="h-5 w-5" />El servicio fue realizado antes de usar este sistema</label>
-            {!form.garantia.origenExterno ? <div className="md:col-span-3"><Field label="Servicio anterior al que corresponde la garantía"><select value={form.garantia.ordenOrigenId || ""} onChange={(e) => seleccionarOrigenGarantia(e.target.value)} disabled={cargandoOrigenes || !origenesGarantia.length} className="w-full rounded-xl border bg-white p-3"><option value="">{cargandoOrigenes ? "Buscando servicios de esta placa..." : origenesGarantia.length ? "Seleccione el servicio original" : "No hay servicios finalizados para esta cédula y placa"}</option>{origenesGarantia.map((origen) => { const materiales = [...(origen.polarizados || []).map((item) => `${item.material} ${item.porcentaje}`), ...(origen.ppf || []).map((item) => `PPF ${item.referencia}`), ...(origen.serviciosAdicionales || []).map((item) => item.tipo)].join(" · "); return <option key={origen._id} value={origen._id}>{origen.codigo} · {new Date(origen.createdAt).toLocaleDateString("es-CO")} · {materiales || "Servicio registrado"}</option>; })}</select><p className="mt-1 text-xs text-violet-700">Al elegirlo se cargará el alcance original. Quite únicamente las partes que no presentan garantía. Cualquier mejora de material debe registrarse como un servicio nuevo.</p></Field></div> : <>
+            {!form.garantia.origenExterno ? <div className="md:col-span-3"><Field label="Servicio anterior al que corresponde la garantía"><select value={form.garantia.ordenOrigenId || ""} onChange={(e) => seleccionarOrigenGarantia(e.target.value)} disabled={cargandoOrigenes || !origenesGarantia.length} className="w-full rounded-xl border bg-white p-3"><option value="">{cargandoOrigenes ? "Buscando servicios de esta placa..." : origenesGarantia.length ? "Seleccione el servicio original" : "No hay servicios finalizados para esta cédula y placa"}</option>{origenesGarantia.map((origen) => { const materiales = [...(origen.polarizados || []).map((item) => `${item.material} ${item.porcentaje}`), ...(origen.ppf || []).map((item) => `PPF ${item.referencia}`), ...(origen.serviciosAdicionales || []).map((item) => item.tipo)].join(" · "); return <option key={origen._id} value={origen._id}>{origen.codigo} · {new Date(origen.createdAt).toLocaleDateString("es-CO")} · {materiales || "Servicio registrado"}</option>; })}</select><p className="mt-1 text-xs text-violet-700">Al elegirlo se cargará el alcance original. Puede retirar las partes que no presentan garantía o marcar una línea para cambiarla por un material superior y cobrar únicamente la diferencia.</p></Field></div> : <>
               <Field label="Fecha aproximada del servicio"><input type="date" max={new Date().toISOString().slice(0, 10)} value={form.garantia.fechaOrigenExterno} onChange={(e) => cambiar("garantia", "fechaOrigenExterno", e.target.value)} className="w-full rounded-xl border bg-white p-3" /></Field>
               <div className="md:col-span-2"><Field label="Descripción del servicio anterior"><input value={form.garantia.detalleOrigenExterno} placeholder="Ej: BLACK CERAMIC 20% EN TODO EL VEHÍCULO" onChange={(e) => cambiar("garantia", "detalleOrigenExterno", mayusculas(e.target.value))} className="w-full rounded-xl border bg-white p-3" /></Field></div>
               <p className="rounded-lg bg-amber-50 p-3 text-xs font-semibold text-amber-900 md:col-span-3">Coordinación deberá verificar esta garantía antes de autorizar material, asignaciones o cortes.</p>
@@ -1011,11 +1052,12 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
               rowRef={index === form.polarizados.length - 1 ? (fila) => { nuevasFilasRef.current.polarizados = fila; } : undefined}
               onRemove={() => quitarItem("polarizados", index)}
             >
+              {form.garantia.esGarantia && !form.garantia.origenExterno && <label className="md:col-span-3 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-900"><input type="checkbox" checked={Boolean(item.mejoraGarantia)} onChange={(e) => alternarMejoraGarantia(index, e.target.checked)} className="h-5 w-5" />El cliente quiere cambiar esta línea por un material superior y pagar la diferencia</label>}
               <div className="md:col-span-3">
                 <Field label="Material y clasificación disponible">
                   <select
                     value={item.materialClave || ""}
-                    disabled={cargandoMateriales || (form.garantia.esGarantia && !form.garantia.origenExterno)}
+                    disabled={cargandoMateriales || (form.garantia.esGarantia && !form.garantia.origenExterno && !item.mejoraGarantia)}
                     onChange={(e) => seleccionarMaterial(index, e.target.value)}
                     className="w-full rounded-xl border bg-white p-3 disabled:bg-slate-100"
                   >
@@ -1051,8 +1093,9 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
                   })}
                 </div>
               </div>
-              {!form.garantia.esGarantia && <div className="md:col-span-3">
+              {(!form.garantia.esGarantia || item.mejoraGarantia) && <div className="md:col-span-3">
                 <PrecioServicio lista={preciosVenta} selecciones={item.tarifasVenta} valor={item.valor} familia="POLARIZADO" material={item.material} clasificacion={item.porcentaje} partes={item.partes} key={`${item.materialClave}-${item.partes.join("|")}`} cargando={cargandoPrecios} registrado={Boolean(asesoria)} onChange={(tarifas) => asignarTarifas("polarizados", index, tarifas)} />
+                {item.mejoraGarantia && <div className="mt-3 grid gap-2 rounded-lg border border-amber-200 bg-white p-3 text-sm sm:grid-cols-3"><p><span className="block text-xs text-slate-500">Nuevo material</span><strong>$ {Number(item.precioMejora || 0).toLocaleString("es-CO")}</strong></p><p><span className="block text-xs text-slate-500">Cobertura de garantía</span><strong>- $ {Number(item.valorCoberturaGarantia || calcularCoberturaGarantia(item)).toLocaleString("es-CO")}</strong></p><p><span className="block text-xs text-slate-500">Diferencia por pagar</span><strong className="text-blue-800">$ {Number(item.valor || 0).toLocaleString("es-CO")}</strong></p></div>}
               </div>}
             </ServiceRow>
           ))}
@@ -1186,7 +1229,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
 
         </FormSection>
 
-        {!form.garantia.esGarantia ? <FormSection title="Acuerdo comercial">
+        {(!form.garantia.esGarantia || valorServicios > 0) ? <FormSection title={form.garantia.esGarantia ? "Diferencia comercial por la mejora" : "Acuerdo comercial"}>
           <div className="grid gap-4 md:grid-cols-3">
             <Field label="Valor de venta">
               <input
@@ -1205,15 +1248,15 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
                 <option value="MIXTO">Pago mixto</option>
               </select>
             </Field>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            {!form.garantia.esGarantia && <div className="rounded-xl border border-slate-200 bg-white p-4">
               <label className="flex items-center justify-between gap-3 font-semibold text-slate-700">
                 <span>¿Aplica descuento?</span>
                 <input type="checkbox" checked={form.comercial.aplicaDescuento} onChange={(e) => cambiar("comercial", "aplicaDescuento", e.target.checked)} className="h-5 w-5" />
               </label>
-            </div>
+            </div>}
           </div>
 
-          {form.comercial.aplicaDescuento && (
+          {!form.garantia.esGarantia && form.comercial.aplicaDescuento && (
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Valor del descuento">
                 <input

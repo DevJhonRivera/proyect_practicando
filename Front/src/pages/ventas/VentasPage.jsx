@@ -285,7 +285,9 @@ function VentasPage() {
             const ids = cortesLinea(`POLARIZADO ${index + 1}`);
             return {
               tipoServicio: String(item.porcentaje || "").includes("MICRAS") ? "PELICULA_SEGURIDAD" : "POLARIZADO",
-              descripcion: `${item.material} ${item.porcentaje} - ${(item.partes || []).join(", ")}`,
+              descripcion: item.mejoraGarantia
+                ? `MEJORA DE ${item.materialOriginal} ${item.porcentajeOriginal} A ${item.material} ${item.porcentaje} - ${(item.partes || []).join(", ")} · COBERTURA GARANTÍA $ ${Number(item.valorCoberturaGarantia || 0).toLocaleString("es-CO")}`
+                : `${item.material} ${item.porcentaje} - ${(item.partes || []).join(", ")}`,
               corteId: ids[0], corteIds: ids, cantidad: 1,
               valorUnitario: Number(item.valor || 0), total: Number(item.valor || 0),
             };

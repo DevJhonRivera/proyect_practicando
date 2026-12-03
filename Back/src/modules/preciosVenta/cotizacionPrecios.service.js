@@ -43,7 +43,6 @@ const costoPpfPorM2 = async (referencia) => {
 };
 
 export async function aplicarPreciosAsesoria(data, anterior) {
-  if (data.garantia?.esGarantia) return data;
   const resultado = { ...data };
   let lista;
   for (const [grupo, claves] of Object.entries(campos)) {
@@ -51,6 +50,10 @@ export async function aplicarPreciosAsesoria(data, anterior) {
     const anteriores = anterior?.[grupo] || [];
     const usados = new Set();
     for (const item of data[grupo] || []) {
+      if (data.garantia?.esGarantia && !(grupo === "polarizados" && item.mejoraGarantia)) {
+        resultado[grupo].push(item);
+        continue;
+      }
       let itemCotizado = item;
       const referencias = referenciasTarifas(item.tarifasVenta || []);
       const indicePrevio = anteriores.findIndex((fila, indice) => !usados.has(indice) && identidad(fila, claves) === identidad(item, claves)
@@ -60,7 +63,11 @@ export async function aplicarPreciosAsesoria(data, anterior) {
       let valor;
       let tarifasVenta;
       if (previo) {
-        valor = grupo === "accesorios" ? previo.precioUnitario : previo.valor;
+        valor = grupo === "accesorios"
+          ? previo.precioUnitario
+          : data.garantia?.esGarantia && grupo === "polarizados" && item.mejoraGarantia
+            ? previo.precioMejora
+            : previo.valor;
         tarifasVenta = previo.tarifasVenta || [];
         if (grupo === "ppf" && previo.comboPpfId) {
           itemCotizado = {
