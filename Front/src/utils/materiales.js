@@ -4,6 +4,42 @@ export const UNIDAD_PPF = "PPF";
 export const UNIDAD_NINGUNA = "NINGUNA";
 export const MATERIAL_PPF = "PPF";
 
+const CODIGOS_POLARIZADO = {
+  AMERICANO: "SRV-001",
+  NANOCARBON: "SRV-002",
+  NANOCERAMICA: "SRV-003",
+  "BLACK CERAMIC": "SRV-004",
+  "HUPER OPTIK": "SRV-005",
+  "CERAMIC I3": "SRV-006",
+  "CERAMIC I3 +": "SRV-007",
+  "PRO HD BLINDADOS": "SRV-008",
+  "ULTRA OPTIK BLINDADOS": "SRV-009",
+};
+
+const CODIGOS_MICRAJE = new Map([120, 200, 300, 500, 700, 1500, 1800, 2200, 3000].map((valor, index) => [valor, `SRV-${String(index + 10).padStart(3, "0")}`]));
+const CODIGOS_PPF = {
+  BRILLANTE: "SRV-019",
+  MATE: "SRV-020",
+  "NEGRO BRILLANTE": "SRV-021",
+  "FIBRA DE CARBON": "SRV-022",
+  SMOKE: "SRV-023",
+  TECHOS: "SRV-024",
+  COLORES: "SRV-025",
+};
+
+const normalizarCatalogo = (value) => String(value || "").trim().toUpperCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+export function codigoServicioMaterial(material, clasificacion) {
+  const nombre = normalizarCatalogo(material);
+  if (nombre === "PELICULA") return CODIGOS_MICRAJE.get(Number(String(clasificacion || "").replace(/\D/g, ""))) || "";
+  return CODIGOS_POLARIZADO[nombre] || "";
+}
+
+export function codigoServicioPpf(referencia) {
+  return CODIGOS_PPF[normalizarCatalogo(referencia)] || "";
+}
+
 export const MICRAJES_SEGURIDAD = [
   120,
   200,
@@ -27,9 +63,15 @@ export const PORCENTAJES_POLARIZADO = [
   70,
 ];
 export const REFERENCIA_PPF = [
+  "BRILLANTE",
+  "MATE",
+  "NEGRO BRILLANTE",
+  "FIBRA DE CARBON",
+  "SMOKE",
+  "TECHOS",
+  "COLORES",
   "ROAD GUARD",
   "HALF",
-  "MATE",
   "SATINADO",
   "SMOKE 20%",
   "SMOKE 40%",
@@ -46,6 +88,8 @@ export const materialesCatalogo = [
 "CARBON CRYSTALLINE",
 "BLACK CERAMIC",
 "HUPER OPTIK",
+"PRO HD BLINDADOS",
+"ULTRA OPTIK BLINDADOS",
 "NANOCERAMICA",
 "NANOCARBON",
 "AMERICANO",    ],

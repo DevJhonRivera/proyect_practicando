@@ -1,7 +1,8 @@
 import ServicioAdicional from "./servicioAdicional.model.js";
 import { obtenerTarifasManoObra } from "../coordinacion/manoObra.js";
+import { CATEGORIAS_SERVICIO, SERVICIOS_REQUERIDOS } from "./catalogoServicios.js";
 
-const CATEGORIAS = ["LAVADO", "POLICHADA", "DETAILING", "PDR", "PINTURA", "ASEGURADA", "INSTALACIONES", "OTRO"];
+const CATEGORIAS = CATEGORIAS_SERVICIO;
 const PREDETERMINADOS = [
   ["LAVADO", "LAVADO GENERAL"],
   ["POLICHADA", "POLICHADA GENERAL"],
@@ -50,10 +51,14 @@ const PREDETERMINADOS = [
 const mayusculas = (value) => String(value || "").trim().toUpperCase();
 
 const asegurarPredeterminados = async () => {
-  const operaciones = PREDETERMINADOS.map(([categoria, nombre]) => ({
+  const requeridos = SERVICIOS_REQUERIDOS.map(([codigoServicio, categoria, nombre]) => ({ codigoServicio, categoria, nombre }));
+  const operaciones = [
+    ...PREDETERMINADOS.map(([categoria, nombre]) => ({ categoria, nombre })),
+    ...requeridos,
+  ].map(({ codigoServicio = "", categoria, nombre }) => ({
     updateOne: {
       filter: { categoria, nombre },
-      update: { $setOnInsert: { categoria, nombre, creadoPorNombre: "SISTEMA" } },
+      update: { $setOnInsert: { codigoServicio, categoria, nombre, creadoPorNombre: "SISTEMA" } },
       upsert: true,
     },
   }));

@@ -12,7 +12,7 @@ import {
 } from "../../api/asesores.api";
 import AppModal from "../../components/ui/AppModal";
 import { anchoLabel } from "../../utils/anchos";
-import { obtenerReferenciaPpf } from "../../utils/materiales";
+import { codigoServicioMaterial, codigoServicioPpf, obtenerReferenciaPpf } from "../../utils/materiales";
 import { getPiezasPpf } from "../../api/piezasPpf.api";
 import { getInstaladoresCoordinacion } from "../../api/coordinacion.api";
 import { getAccesorios } from "../../api/accesorios.api";
@@ -1024,7 +1024,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
                     </option>
                     {opcionesMaterial.map((opcion) => (
                       <option key={opcion.clave} value={opcion.clave}>
-                        {opcion.material} - {opcion.porcentaje} - {Number(opcion.metrosDisponibles || 0).toFixed(2)} m disponibles
+                        {codigoServicioMaterial(opcion.material, opcion.porcentaje) ? `${codigoServicioMaterial(opcion.material, opcion.porcentaje)} · ` : ""}{opcion.material} - {opcion.porcentaje} - {Number(opcion.metrosDisponibles || 0).toFixed(2)} m disponibles
                       </option>
                     ))}
                   </select>
@@ -1070,7 +1070,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
                   <option value="">{cargandoMateriales ? "Cargando PPF..." : "Seleccione PPF..."}</option>
                   {opcionesPpf.map((opcion) => {
                     const yaAgregado = form.ppf.some((ppf, posicion) => posicion !== index && ppf.referencia === opcion.referencia);
-                    return <option key={opcion.referencia} value={opcion.referencia} disabled={yaAgregado}>PPF - {opcion.referencia} · {opcion.anchos.join(", ")} · {Number(opcion.metrosDisponibles || 0).toFixed(2)} m{yaAgregado ? " · YA AGREGADO" : ""}</option>;
+                    return <option key={opcion.referencia} value={opcion.referencia} disabled={yaAgregado}>{codigoServicioPpf(opcion.referencia) ? `${codigoServicioPpf(opcion.referencia)} · ` : ""}PPF - {opcion.referencia} · {opcion.anchos.join(", ")} · {Number(opcion.metrosDisponibles || 0).toFixed(2)} m{yaAgregado ? " · YA AGREGADO" : ""}</option>;
                   })}
                 </select>
               </Field>
@@ -1158,7 +1158,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
                   {[...new Set(catalogoServicios.map((opcion) => opcion.categoria))].map((categoria) => (
                     <optgroup key={categoria} label={categoria}>
                       {catalogoServicios.filter((opcion) => opcion.categoria === categoria).map((opcion) => (
-                        <option key={opcion._id} value={opcion._id}>{opcion.nombre}{opcion.precioSugerido ? ` · ${Number(opcion.precioSugerido).toLocaleString("es-CO")}` : ""}</option>
+                        <option key={opcion._id} value={opcion._id}>{opcion.codigoServicio ? `${opcion.codigoServicio} · ` : ""}{opcion.nombre}{opcion.precioSugerido ? ` · ${Number(opcion.precioSugerido).toLocaleString("es-CO")}` : ""}</option>
                       ))}
                     </optgroup>
                   ))}
@@ -1177,7 +1177,7 @@ function AsesoriaFormModal({ onClose, onSaved, asesoria = null }) {
           {form.accesorios.map((item, index) => {
             const producto = catalogoAccesorios.find((opcion) => opcion._id === item.accesorioId);
             return <ServiceRow key={`accesorio-${index}`} rowRef={index === form.accesorios.length - 1 ? (fila) => { nuevasFilasRef.current.accesorios = fila; } : undefined} onRemove={() => quitarItem("accesorios", index)}>
-              <div className="md:col-span-3"><Field label="Accesorio"><select value={item.accesorioId} disabled={form.garantia.esGarantia && !form.garantia.origenExterno} onChange={(e) => seleccionarAccesorio(index, e.target.value)} className="w-full rounded-xl border bg-white p-3"><option value="">Seleccione producto...</option>{catalogoAccesorios.map((opcion) => { const usado = form.accesorios.some((actual, posicion) => posicion !== index && actual.accesorioId === opcion._id); return <option key={opcion._id} value={opcion._id} disabled={usado}>{opcion.nombre} · {opcion.marca}{opcion.referencia ? ` · ${opcion.referencia}` : ""} · {opcion.stock > 0 ? `${opcion.stock} disponibles` : "AGOTADO · SE SOLICITARÁ"}</option>; })}</select>{producto?.stock <= 0 && item.accesorioId && <span className="mt-1 block text-xs font-semibold text-amber-700">Puede incluirlo. Inventario y Administración recibirán una alerta para pedirlo.</span>}</Field></div>
+              <div className="md:col-span-3"><Field label="Accesorio"><select value={item.accesorioId} disabled={form.garantia.esGarantia && !form.garantia.origenExterno} onChange={(e) => seleccionarAccesorio(index, e.target.value)} className="w-full rounded-xl border bg-white p-3"><option value="">Seleccione producto...</option>{catalogoAccesorios.map((opcion) => { const usado = form.accesorios.some((actual, posicion) => posicion !== index && actual.accesorioId === opcion._id); return <option key={opcion._id} value={opcion._id} disabled={usado}>{opcion.codigo?.startsWith("SRV-") ? `${opcion.codigo} · ` : ""}{opcion.nombre} · {opcion.marca}{opcion.referencia ? ` · ${opcion.referencia}` : ""} · {opcion.stock > 0 ? `${opcion.stock} disponibles` : "AGOTADO · SE SOLICITARÁ"}</option>; })}</select>{producto?.stock <= 0 && item.accesorioId && <span className="mt-1 block text-xs font-semibold text-amber-700">Puede incluirlo. Inventario y Administración recibirán una alerta para pedirlo.</span>}</Field></div>
               <Field label="Cantidad"><input value={item.cantidad} inputMode="numeric" onChange={(e) => editarItem("accesorios", index, "cantidad", soloDigitos(e.target.value).slice(0, 3))} className="w-full rounded-xl border p-3"/><span className="mt-1 block text-xs text-slate-500">Máximo disponible: {producto?.stock || 0}</span></Field>
               {!form.garantia.esGarantia && <div className="md:col-span-2"><PrecioServicio lista={preciosVenta} selecciones={item.tarifasVenta} valor={item.precioUnitario} familia="ACCESORIO" categoria={producto?.categoria || ""} detalle={`${producto?.nombre || ""} ${producto?.marca || ""} ${producto?.referencia || ""}`} cargando={cargandoPrecios} registrado={Boolean(asesoria)} onChange={(tarifas) => asignarTarifas("accesorios", index, tarifas)} /><p className="mt-1 text-xs font-semibold text-blue-700">Subtotal del accesorio: $ {Number(Number(item.cantidad || 0) * Number(item.precioUnitario || 0)).toLocaleString("es-CO")}</p></div>}
             </ServiceRow>;

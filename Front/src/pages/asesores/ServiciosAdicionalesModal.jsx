@@ -5,7 +5,7 @@ import Swal from "sweetalert2";
 import AppModal from "../../components/ui/AppModal";
 import { createServicioAdicional, deleteServicioAdicional, getServiciosAdicionales } from "../../api/serviciosAdicionales.api";
 
-const CATEGORIAS = ["LAVADO", "POLICHADA", "DETAILING", "PDR", "PINTURA", "ASEGURADA", "INSTALACIONES", "OTRO"];
+const CATEGORIAS = ["LAVADO", "POLICHADA", "DETAILING", "VINILO", "PDR", "PINTURA", "ASEGURADA", "INSONORIZACIÓN", "CLEAR PLEX", "KEVLAR", "INSTALACIONES", "OTRO"];
 const soloDigitos = (value) => String(value || "").replace(/\D/g, "");
 
 export default function ServiciosAdicionalesModal({ onClose }) {
@@ -48,7 +48,7 @@ export default function ServiciosAdicionalesModal({ onClose }) {
       <button disabled={guardando} className="rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-60">{guardando ? "Guardando..." : "Añadir"}</button>
     </form>
     <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
-      <div className="max-h-[390px] divide-y overflow-y-auto">{servicios.map((servicio) => <div key={servicio._id} className="flex items-center justify-between gap-3 p-3 hover:bg-slate-50"><div className="min-w-0"><p className="truncate font-bold text-slate-800">{servicio.nombre}</p><p className="text-xs text-slate-500">{servicio.categoria}{servicio.precioSugerido ? ` · Precio sugerido $${Number(servicio.precioSugerido).toLocaleString("es-CO")}` : " · Sin precio sugerido"}</p></div><button type="button" onClick={() => eliminar(servicio)} title="Retirar del catálogo" className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={18}/></button></div>)}</div>
+      <div className="max-h-[390px] divide-y overflow-y-auto">{servicios.map((servicio) => <div key={servicio._id} className="flex items-center justify-between gap-3 p-3 hover:bg-slate-50"><div className="min-w-0"><p className="truncate font-bold text-slate-800">{servicio.nombre}</p><p className="text-xs text-slate-500">{servicio.codigoServicio ? `${servicio.codigoServicio} · ` : ""}{servicio.categoria}{servicio.precioSugerido ? ` · Precio sugerido $${Number(servicio.precioSugerido).toLocaleString("es-CO")}` : " · Sin precio sugerido"}</p></div><button type="button" onClick={() => eliminar(servicio)} title="Retirar del catálogo" className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={18}/></button></div>)}</div>
     </div>
   </AppModal>;
 }

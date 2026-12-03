@@ -2,10 +2,29 @@ import mongoose from "mongoose";
 import Accesorio from "./accesorio.model.js";
 import Asesoria from "../asesores/asesoria.model.js";
 import { sincronizarAlertasAccesorios } from "../alertas/alerta.service.js";
+import { ACCESORIOS_REQUERIDOS } from "./catalogoAccesorios.js";
 
 const texto = (value) => String(value || "").trim();
 const mayusculas = (value) => texto(value).toUpperCase();
 const escapeRegex = (value) => texto(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const asegurarCatalogoRequerido = async () => {
+  const codigos = ACCESORIOS_REQUERIDOS.map(([codigo]) => codigo);
+  const nombres = ACCESORIOS_REQUERIDOS.map(([, , nombre]) => nombre);
+  const existentes = await Accesorio.find({ $or: [{ codigo: { $in: codigos } }, { nombre: { $in: nombres } }] })
+    .select("codigo nombre activo").lean();
+  const inactivos = existentes.filter((item) => item.activo === false).map((item) => item._id);
+  if (inactivos.length) await Accesorio.updateMany({ _id: { $in: inactivos } }, { $set: { activo: true } });
+  const codigosExistentes = new Set(existentes.map((item) => item.codigo));
+  const nombresExistentes = new Set(existentes.map((item) => item.nombre));
+  const faltantes = ACCESORIOS_REQUERIDOS
+    .filter(([codigo, , nombre]) => !codigosExistentes.has(codigo) && !nombresExistentes.has(nombre))
+    .map(([codigo, categoria, nombre]) => ({
+      codigo, categoria, nombre, marca: "POR DEFINIR", referencia: "", stock: 0,
+      stockMinimo: 0, costoUnitario: 0, precioSugerido: 0, activo: true,
+    }));
+  if (faltantes.length) await Accesorio.insertMany(faltantes, { ordered: false });
+};
 
 const preparar = (data = {}) => {
   const categoria = mayusculas(data.categoria);
@@ -49,6 +68,7 @@ const asignarStockPendiente = async (accesorioId, user) => {
 };
 
 export const listarAccesorios = async (query = {}) => {
+  await asegurarCatalogoRequerido();
   const filtro = { activo: { $ne: false } };
   if (query.disponibles === "true") filtro.stock = { $gt: 0 };
   if (query.categoria) filtro.categoria = mayusculas(query.categoria);
@@ -66,6 +86,7 @@ export const listarAccesorios = async (query = {}) => {
 };
 
 export const obtenerCatalogoAccesorios = async () => {
+  await asegurarCatalogoRequerido();
   const productos = await Accesorio.find({ activo: { $ne: false } })
     .select("codigo categoria nombre marca referencia stock stockMinimo costoUnitario precioSugerido")
     .sort({ categoria: 1, referencia: 1, nombre: 1 })
